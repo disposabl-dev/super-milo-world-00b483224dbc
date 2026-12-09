@@ -1,0 +1,12 @@
+{
+  "name": "super-milo-world",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "cd packages/backend && bun run typecheck",
+    "lint:convex": "cd packages/backend && bun run lint",
+    "generate:platforms": "cd packages/backend && bun run generate:platforms",
+    "convex": "cd packages/backend && bun run convex",
+    "test": "bun test apps/apps/world.test.ts"
+  }
+}

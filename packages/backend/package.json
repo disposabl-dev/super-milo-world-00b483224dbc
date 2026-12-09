@@ -1,0 +1,19 @@
+{
+  "name": "super-milo-world",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p convex/tsconfig.json",
+    "lint": "eslint convex --max-warnings 0",
+    "generate:platforms": "bun ../disposabl-kit/server/check-platforms.mjs"
+  },
+  "dependencies": {
+    "convex": "^1.51.0",
+    "@convex-dev/static-hosting": "0.2.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "eslint": "^9.39.0",
+    "typescript-eslint": "^8.66.0"
+  }
+}

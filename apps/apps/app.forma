@@ -1,0 +1,16 @@
+// Super Milo World brand tokens: sky ground, signal-red accent, pure-black dark.
+forma supermilo
+
+theme
+  ground = light-dark(#63b3ed, #000000)
+  surface = light-dark(#ffffff, #16181c)
+  ink = light-dark(#0f1419, #f2f5f7)
+  ink-muted = light-dark(#3d4b57, #a7b4bc)
+  border = light-dark(#cfd9de, #2f3336)
+  focus = light-dark(#c8391f, #ff6b5e)
+  selected = light-dark(#fde8e2, #3a2320)
+  accent = light-dark(#c8391f, #d94f3d)
+  accent-ink = light-dark(#ffffff, #ffffff)
+  danger = light-dark(#b3261e, #ff8a80)
+  success = light-dark(#1e7d46, #5fd08a)
+  AccentColor = #c8391f

@@ -1,0 +1,19 @@
+// Menus and HUD on a host; the simulation is also tested in world.test.ts.
+test "Play starts the world with its HUD"
+  expect tree has "play"
+  tap "play"
+  expect tree has "world"
+  clock +500
+  expect text "hud-score" == "Score 0"
+  tap "pause"
+  expect tree has "restart"
+  tap "resume"
+  expect tree missing "restart"
+
+test "Settings toggles the sky from the title"
+  expect tree has "settings"
+  tap "settings"
+  expect tree has "night-toggle"
+  tap "night-toggle"
+  tap "settings-close"
+  expect tree missing "night-toggle"

@@ -1,0 +1,14 @@
+{
+  "appSlug": "super-milo-world",
+  "name": "Super Milo World",
+  "short_name": "Super Milo",
+  "platforms": [
+    "web",
+    "android",
+    "ios"
+  ],
+  "convexProject": "elated-jay-42",
+  "githubRepo": "disposabl-dev/super-milo-world-00b483224dbc",
+  "serviceOrigin": "https://www.disposabl.dev",
+  "features": []
+}

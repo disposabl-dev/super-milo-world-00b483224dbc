@@ -1,0 +1,8 @@
+node_modules/
+.exact/checkout
+apps/apps/.shells/
+apps/apps/.exact/checkout
+apps/apps/.exact/status.json
+.DS_Store
+packages/backend/platforms.generated.json
+.env.local

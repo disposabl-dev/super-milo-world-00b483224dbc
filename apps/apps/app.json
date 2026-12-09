@@ -1,0 +1,41 @@
+{
+  "name": "Super Milo World",
+  "short_name": "Super Milo",
+  "id": "com.disposabl.supermiloworld",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "assets/icon.png",
+      "purpose": "any maskable"
+    }
+  ],
+  "app": {
+    "origin": "https://super-milo-world.disposabl.xyz",
+    "id": "com.disposabl.supermiloworld",
+    "name": "Super Milo World"
+  },
+  "host": {
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": [
+        "iphone",
+        "ipad"
+      ]
+    },
+    "android": {},
+    "web": {}
+  },
+  "env": [
+    "CONVEX_ORIGIN",
+    "CONVEX_SITE_ORIGIN"
+  ],
+  "color_scheme_dark": {
+    "icons": [
+      {
+        "src": "assets/icon-dark.png",
+        "purpose": "any"
+      }
+    ]
+  }
+}

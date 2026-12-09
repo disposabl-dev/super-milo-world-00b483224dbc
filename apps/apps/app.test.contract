@@ -43,3 +43,30 @@ test "Touch controls and pause settings fit a phone viewport"
   expect tree has "touch-controls"
   tap "settings-close"
   expect tree has "resume"
+
+test "Split touch under a fine pointer: mid-left drag steers, mid-right press jumps"
+  prefer pointer fine
+  resize 1280x720
+  tap "play"
+  expect tree has "zone-left"
+  expect tree has "zone-right"
+  tap "zone-left" drag 300 0 from 200 300 hold 600 during "expect state .derives.move == 1"
+  tap "zone-left" drag -300 0 from 500 300 hold 600 during "expect state .derives.move == -1"
+  tap "zone-right" drag 0 0 from 250 300 hold 400 during "expect state .derives.jumping == true"
+  expect tree has "stick-touch"
+
+test "Split touch under a coarse pointer on a phone viewport"
+  prefer pointer coarse
+  resize 844x390
+  tap "play"
+  expect tree has "stick-touch"
+  tap "zone-left" drag 220 0 from 100 180 hold 600 during "expect state .derives.move == 1"
+  tap "zone-right" drag 0 0 from 200 180 hold 400 during "expect state .derives.jumping == true"
+
+test "Stick halves press, release, and press again without locking"
+  resize 390x844
+  tap "play"
+  tap "stick-right" drag 0 0 hold 300 during "expect state .derives.move == 1"
+  tap "stick-right" drag 0 0 hold 300 during "expect state .derives.move == 1"
+  tap "stick-left" drag 0 0 hold 300 during "expect state .derives.move == -1"
+  tap "zone-left" drag -100 0 from 150 300 hold 400 during "expect state .derives.move == -1"

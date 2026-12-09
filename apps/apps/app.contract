@@ -38,6 +38,8 @@ component SuperMiloWorld
   state runPointer = -1
   state stickPointer = -1
   state stickDx = 0
+  state stickAnchorX = 0
+  state stickActive = false
   state sawTouch = false
   resource page = exactPage() as shape Page
   derive leftHeld = leftKey or leftPointer >= 0
@@ -66,6 +68,8 @@ component SuperMiloWorld
     runPointer = -1
     stickPointer = -1
     stickDx = 0
+    stickAnchorX = 0
+    stickActive = false
 
   action syncHud
     refresh hud
@@ -149,69 +153,107 @@ component SuperMiloWorld
     if k == "Shift"
       sprintKey = false
 
-  action beginTouch(control: string, e: PointerEvent)
-    if e.pointerType == "touch"
-      sawTouch = true
-    if e.button == 0
-      preventDefault()
-      if control == "jump" and jumpPointer < 0
-        jumpPointer = e.pointerId
-      if control == "run" and runPointer < 0
-        runPointer = e.pointerId
+  // Any pointerdown anywhere (world canvas, zones, buttons) reveals the
+  // touch controls: the first touch is the first gameplay input, never a
+  // dead tap that only unlocks the UI. No pointer-type or button gate:
+  // native hosts do not report those fields the way the web does.
+  action notePointer(e: PointerEvent)
+    sawTouch = true
 
-  action endTouch(e: PointerEvent)
-    if leftPointer == e.pointerId
+  // Every pointerup/cancel anywhere clears that pointer's holds. The root
+  // also carries this handler, and a release with no buttons pressed
+  // clears everything, so one missed release can never lock the controls
+  // dead for the rest of the session (the old stickPointer gate did).
+  action splitUp(e: PointerEvent)
+    if e.pointerId == stickPointer
+      stickPointer = -1
+      stickActive = false
+      stickDx = 0
+    if e.pointerId == leftPointer
       leftPointer = -1
-    if rightPointer == e.pointerId
+    if e.pointerId == rightPointer
       rightPointer = -1
-    if jumpPointer == e.pointerId
+    if e.pointerId == jumpPointer
       jumpPointer = -1
-    if runPointer == e.pointerId
+    if e.pointerId == runPointer
+      runPointer = -1
+    if e.buttons == 0
+      stickPointer = -1
+      stickActive = false
+      stickDx = 0
+      leftPointer = -1
+      rightPointer = -1
+      jumpPointer = -1
       runPointer = -1
 
-  // Fixed-base stick: press either side of the pill to move that way, or
-  // press and slide across the centre to reverse without lifting. The zone
-  // is 136px wide, so its centre is at offsetX 68 (plus/minus a 14px dead zone).
-  action stickAim(e: PointerEvent)
-    stickDx = max(-34, min(34, e.offsetX - 68))
-    if e.offsetX < 54
-      leftPointer = e.pointerId
-      rightPointer = -1
-    else if e.offsetX > 82
-      rightPointer = e.pointerId
-      leftPointer = -1
-    else
-      leftPointer = -1
-      rightPointer = -1
+  // Full-screen split touch (game-studio \u00a75), Contract equivalent: the
+  // left half (zone-left, width 50% -- i.e. viewport.width * 0.5 computed
+  // by layout, never a hardcoded pixel) anchors a floating stick wherever
+  // the thumb lands; dragging past a 24px dead zone steers, and sliding
+  // back across the anchor reverses without lifting. The right half
+  // (zone-right) jumps on press. Steering reads clientX against the
+  // anchor only -- never offsetX, whose native semantics differ.
+  action stickDown(e: PointerEvent)
+    sawTouch = true
+    stickPointer = e.pointerId
+    stickActive = true
+    stickAnchorX = e.clientX
+    stickDx = 0
+    leftPointer = -1
+    rightPointer = -1
 
-  action beginStick(e: PointerEvent)
-    if e.pointerType == "touch"
-      sawTouch = true
-    if e.button == 0 and stickPointer < 0
-      stickPointer = e.pointerId
-      preventDefault()
-      stickAim(e)
-
-  action moveStick(e: PointerEvent)
-    if stickPointer == e.pointerId
-      stickAim(e)
-
-  action endStick(e: PointerEvent)
-    if stickPointer == e.pointerId
-      stickPointer = -1
-      stickDx = 0
-      if leftPointer == e.pointerId
-        leftPointer = -1
-      if rightPointer == e.pointerId
+  action stickMove(e: PointerEvent)
+    if stickActive
+      stickDx = max(-34, min(34, e.clientX - stickAnchorX))
+      if e.clientX < stickAnchorX - 24
+        leftPointer = stickPointer
         rightPointer = -1
+      else if e.clientX > stickAnchorX + 24
+        rightPointer = stickPointer
+        leftPointer = -1
+      else
+        leftPointer = -1
+        rightPointer = -1
+
+  // The visible pill halves are discrete: pressing a half moves that way
+  // at once (a hold with no slide still steers), then the floating-stick
+  // anchor above takes over if the thumb slides.
+  action leftDown(e: PointerEvent)
+    sawTouch = true
+    stickPointer = e.pointerId
+    stickActive = true
+    stickAnchorX = e.clientX
+    stickDx = -34
+    leftPointer = e.pointerId
+    rightPointer = -1
+
+  action rightDown(e: PointerEvent)
+    sawTouch = true
+    stickPointer = e.pointerId
+    stickActive = true
+    stickAnchorX = e.clientX
+    stickDx = 34
+    rightPointer = e.pointerId
+    leftPointer = -1
+
+  action jumpDown(e: PointerEvent)
+    sawTouch = true
+    jumpPointer = e.pointerId
+
+  action runDown(e: PointerEvent)
+    sawTouch = true
+    runPointer = e.pointerId
 
   action cycleTouch
     touchControls = touchControls == "auto" ? "always" : (touchControls == "always" ? "never" : "auto")
 
   view
-    main accent-color="light-dark(#c8391f, #ff6b5e)" width="100%" height="100%" background-color="light-dark(#63b3ed, #101635)" color="light-dark(#ffffff, #fff7e6)" position="relative" overflow="hidden" key=keyDown keyup=keyUp
+    main accent-color="light-dark(#c8391f, #ff6b5e)" width="100%" height="100%" background-color="light-dark(#63b3ed, #101635)" color="light-dark(#ffffff, #fff7e6)" position="relative" overflow="hidden" key=keyDown keyup=keyUp pointerdown=notePointer pointermove=stickMove pointerup=splitUp pointercancel=splitUp
       head title="Super Milo World" description="Run, stomp, and ring the flag in a bright side-scrolling platformer." image="/assets/og-share.png"
-      canvas id="world" testId="world" tabindex=0 key=worldKey aria-label="Milo's world" surface=world(playing, frozen, night, again, fromCheckpoint, move, jumping, sprinting) bitmap-width=(portrait ? 432 : 768) bitmap-height=(portrait ? 648 : 432) position="absolute" inset=0 width="100%" height="100%"
+      canvas id="world" testId="world" tabindex=0 key=worldKey aria-label="Milo's world" surface=world(playing, frozen, night, again, fromCheckpoint, move, jumping, sprinting) bitmap-width=(portrait ? 432 : 768) bitmap-height=(portrait ? 648 : 432) position="absolute" inset=0 width="100%" height="100%" pointerdown=notePointer
+      if playing and not frozen and not hud.dead and not hud.cleared and touchControls != "never"
+        box testId="zone-left" position="absolute" top=100 bottom=0 left=0 width="50%" pointer-events="auto" touch-action="none" pointerdown=stickDown pointermove=stickMove pointerup=splitUp pointercancel=splitUp
+        box testId="zone-right" position="absolute" top=100 bottom=0 right=0 width="50%" pointer-events="auto" touch-action="none" pointerdown=jumpDown pointermove=stickMove pointerup=splitUp pointercancel=splitUp
       box position="absolute" inset=0 pointer-events="none" font-size="min(1rem, 19px)"
         if playing
           if not paused
@@ -229,16 +271,18 @@ component SuperMiloWorld
               row position="absolute" top=(portrait ? 64 : 72) left=0 right=0 justify-content="center" pointer-events="none"
                 text hud.message testId="hud-message" aria-live="polite" text-align="center" padding="10 16" border-radius=12 background-color="light-dark(#10243ed9, #171a32e6)" font-weight=700
           if touch and not frozen and not hud.dead and not hud.cleared
-            row testId="hud-touch" position="absolute" bottom="calc(var(--exact-owner-safe-area-inset-bottom, var(--exact-safe-area-inset-bottom)) + 12px)" left="calc(var(--exact-owner-safe-area-inset-left, var(--exact-safe-area-inset-left)) + 12px)" right="calc(var(--exact-owner-safe-area-inset-right, var(--exact-safe-area-inset-right)) + 12px)" align-items="end" justify-content="space-between" pointer-events="none"
-              box display="flex" role="button" aria-label="Move: press left or right, or slide to steer" testId="stick-touch" width="136px" height="76px" align-items="center" justify-content="space-between" padding="0 12px" box-sizing="border-box" border-radius="38px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(leftHeld or rightHeld ? "light-dark(#234c67b3, #344e73b3)" : "light-dark(#10243e99, #15172eb3)") pointer-events="auto" touch-action="none" pointerdown=beginStick pointermove=moveStick pointerup=endStick pointercancel=endStick
-                text "◀" testId="left-touch" pointer-events="none" font-size="18px"
-                box display="flex" width="56px" height="56px" border-radius="28px" align-items="center" justify-content="center" translate=`${stickDx}px 0px` background-color=(leftHeld or rightHeld ? "light-dark(#2f6d8f, #3d6390)" : "light-dark(#1d3c58, #2b3d5f)") pointer-events="none"
-                  text "●" pointer-events="none" font-size="20px" color="light-dark(#ffffff, #fff7e6)"
-                text "▶" testId="right-touch" pointer-events="none" font-size="18px"
+            row testId="hud-touch" position="absolute" bottom=12 left=12 right=12 align-items="end" justify-content="space-between" pointer-events="none"
+              box display="flex" testId="stick-touch" width="168px" height="76px" align-items="center" justify-content="space-between" padding="0 6px" box-sizing="border-box" border-radius="38px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(leftHeld or rightHeld ? "light-dark(#234c67b3, #344e73b3)" : "light-dark(#10243e99, #15172eb3)")
+                box display="flex" role="button" aria-label="Move left" testId="stick-left" width="54px" height="76px" align-items="center" justify-content="center" pointer-events="auto" touch-action="none" pointerdown=leftDown pointermove=stickMove pointerup=splitUp pointercancel=splitUp
+                  text "\u25c0" testId="left-touch" pointer-events="none" font-size="min(1.125rem, 23px)"
+                box display="flex" width="48px" height="48px" border-radius="24px" align-items="center" justify-content="center" translate=`${stickDx}px 0px` background-color=(leftHeld or rightHeld ? "light-dark(#2f6d8f, #3d6390)" : "light-dark(#1d3c58, #2b3d5f)") pointer-events="none"
+                  text "\u25cf" pointer-events="none" font-size="min(1.25rem, 25px)" color="light-dark(#ffffff, #fff7e6)"
+                box display="flex" role="button" aria-label="Move right" testId="stick-right" width="54px" height="76px" align-items="center" justify-content="center" pointer-events="auto" touch-action="none" pointerdown=rightDown pointermove=stickMove pointerup=splitUp pointercancel=splitUp
+                  text "\u25b6" testId="right-touch" pointer-events="none" font-size="min(1.125rem, 23px)"
               row gap="10px" align-items="end"
-                box display="flex" role="button" aria-label="Run" testId="run-touch" width="64px" height="64px" align-items="center" justify-content="center" border-radius="32px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(sprinting ? "light-dark(#234c67, #344e73)" : "light-dark(#10243eb3, #15172eb3)") pointer-events="auto" touch-action="none" pointerdown=beginTouch("run") pointerup=endTouch pointercancel=endTouch
+                box display="flex" role="button" aria-label="Run" testId="run-touch" width="64px" height="64px" align-items="center" justify-content="center" border-radius="32px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(sprinting ? "light-dark(#234c67, #344e73)" : "light-dark(#10243eb3, #15172eb3)") pointer-events="auto" touch-action="none" pointerdown=runDown pointerup=splitUp pointercancel=splitUp
                   text "Run" font-weight=700 pointer-events="none"
-                box display="flex" role="button" aria-label="Jump" testId="jump-touch" width="76px" height="76px" align-items="center" justify-content="center" border-radius="38px" background-color=(jumping ? "light-dark(#9f2d25, #90372c)" : "light-dark(#c8391f, #a1332b)") color="light-dark(#ffffff, #fff7e6)" pointer-events="auto" touch-action="none" pointerdown=beginTouch("jump") pointerup=endTouch pointercancel=endTouch
+                box display="flex" role="button" aria-label="Jump" testId="jump-touch" width="76px" height="76px" align-items="center" justify-content="center" border-radius="38px" background-color=(jumping ? "light-dark(#9f2d25, #90372c)" : "light-dark(#c8391f, #a1332b)") color="light-dark(#ffffff, #fff7e6)" pointer-events="auto" touch-action="none" pointerdown=jumpDown pointerup=splitUp pointercancel=splitUp
                   text "Jump" font-weight=700 pointer-events="none"
           if paused and not sheet
             column testId="pause-menu" position="absolute" inset=0 align-items="center" justify-content="center" gap=14 background-color="light-dark(#0b1c3388, #0a0a2588)"

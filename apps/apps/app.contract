@@ -35,6 +35,10 @@ component SuperMiloWorld
   state leftPointer = -1
   state rightPointer = -1
   state jumpPointer = -1
+  state runPointer = -1
+  state stickPointer = -1
+  state stickDx = 0
+  state sawTouch = false
   resource page = exactPage() as shape Page
   derive leftHeld = leftKey or leftPointer >= 0
   derive rightHeld = rightKey or rightPointer >= 0
@@ -48,7 +52,8 @@ component SuperMiloWorld
   resource hud = readHud() as shape Hud
   resource viewport = exactViewport() as shape Viewport
   derive portrait = viewport.height > viewport.width
-  derive touch = touchControls == "always" or (touchControls == "auto" and viewport.pointer == "coarse")
+  derive touch = touchControls == "always" or (touchControls == "auto" and (viewport.pointer == "coarse" or viewport.width < 1024 or sawTouch))
+  derive sprinting = sprintKey or runPointer >= 0
 
   action inputsOff
     leftKey = false
@@ -58,6 +63,9 @@ component SuperMiloWorld
     leftPointer = -1
     rightPointer = -1
     jumpPointer = -1
+    runPointer = -1
+    stickPointer = -1
+    stickDx = 0
 
   action syncHud
     refresh hud
@@ -142,13 +150,14 @@ component SuperMiloWorld
       sprintKey = false
 
   action beginTouch(control: string, e: PointerEvent)
+    if e.pointerType == "touch"
+      sawTouch = true
     if e.button == 0
-      if control == "left" and leftPointer < 0
-        leftPointer = e.pointerId
-      if control == "right" and rightPointer < 0
-        rightPointer = e.pointerId
+      preventDefault()
       if control == "jump" and jumpPointer < 0
         jumpPointer = e.pointerId
+      if control == "run" and runPointer < 0
+        runPointer = e.pointerId
 
   action endTouch(e: PointerEvent)
     if leftPointer == e.pointerId
@@ -157,6 +166,44 @@ component SuperMiloWorld
       rightPointer = -1
     if jumpPointer == e.pointerId
       jumpPointer = -1
+    if runPointer == e.pointerId
+      runPointer = -1
+
+  // Fixed-base stick: press either side of the pill to move that way, or
+  // press and slide across the centre to reverse without lifting. The zone
+  // is 136px wide, so its centre is at offsetX 68 (plus/minus a 14px dead zone).
+  action stickAim(e: PointerEvent)
+    stickDx = max(-34, min(34, e.offsetX - 68))
+    if e.offsetX < 54
+      leftPointer = e.pointerId
+      rightPointer = -1
+    else if e.offsetX > 82
+      rightPointer = e.pointerId
+      leftPointer = -1
+    else
+      leftPointer = -1
+      rightPointer = -1
+
+  action beginStick(e: PointerEvent)
+    if e.pointerType == "touch"
+      sawTouch = true
+    if e.button == 0 and stickPointer < 0
+      stickPointer = e.pointerId
+      preventDefault()
+      stickAim(e)
+
+  action moveStick(e: PointerEvent)
+    if stickPointer == e.pointerId
+      stickAim(e)
+
+  action endStick(e: PointerEvent)
+    if stickPointer == e.pointerId
+      stickPointer = -1
+      stickDx = 0
+      if leftPointer == e.pointerId
+        leftPointer = -1
+      if rightPointer == e.pointerId
+        rightPointer = -1
 
   action cycleTouch
     touchControls = touchControls == "auto" ? "always" : (touchControls == "always" ? "never" : "auto")
@@ -164,76 +211,82 @@ component SuperMiloWorld
   view
     main accent-color="light-dark(#c8391f, #ff6b5e)" width="100%" height="100%" background-color="light-dark(#63b3ed, #101635)" color="light-dark(#ffffff, #fff7e6)" position="relative" overflow="hidden" key=keyDown keyup=keyUp
       head title="Super Milo World" description="Run, stomp, and ring the flag in a bright side-scrolling platformer." image="/assets/og-share.png"
-      canvas id="world" testId="world" tabindex=0 key=worldKey aria-label="Milo's world" surface=world(playing, frozen, night, again, fromCheckpoint, move, jumping, sprintKey) bitmap-width=(portrait ? 432 : 768) bitmap-height=(portrait ? 648 : 432) position="absolute" inset=0 width="100%" height="100%"
-      box position="absolute" inset=0 pointer-events="none"
+      canvas id="world" testId="world" tabindex=0 key=worldKey aria-label="Milo's world" surface=world(playing, frozen, night, again, fromCheckpoint, move, jumping, sprinting) bitmap-width=(portrait ? 432 : 768) bitmap-height=(portrait ? 648 : 432) position="absolute" inset=0 width="100%" height="100%"
+      box position="absolute" inset=0 pointer-events="none" font-size="min(1rem, 19px)"
         if playing
-          row testId="hud-top" position="absolute" top=(portrait ? 0 : 16) left=(portrait ? 0 : 16) right=(portrait ? 0 : 16) padding=(portrait ? 8 : 0) gap=10 align-items="center" justify-content="space-between" background-color=(portrait ? "light-dark(#10243ecc, #15172ee6)" : "transparent")
-            row gap=10 align-items="center"
-              text `Score ${hud.score}` aria-live="polite" testId="hud-score" font-variant-numeric="tabular-nums" padding="10 14" border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)" font-weight=700
-              text `Coins ${hud.coins} · Lives ${hud.lives}` testId="hud-coins" font-variant-numeric="tabular-nums" padding="10 14" border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)"
-              if hud.boss > 0
-                text `King Bramble ${hud.boss}` testId="hud-boss" padding="10 14" border-radius=12 background-color="light-dark(#7c1d3acc, #722844e6)" font-weight=700
-            row gap=10
-              text `${hud.time}s` testId="hud-time" font-variant-numeric="tabular-nums" padding="10 14" border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)"
-              button press=togglePause testId="pause" aria-label=(paused ? "Resume" : "Pause") padding="10 14" border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)" pointer-events="auto"
-                text (paused ? "Resume" : "Pause") font-weight=600
-          if hud.message != ""
-            text hud.message testId="hud-message" aria-live="polite" position="absolute" top=(portrait ? 64 : 72) left="50%" padding="10 16" border-radius=12 background-color="light-dark(#10243ed9, #171a32e6)" font-weight=700
+          if not paused
+            row testId="hud-top" position="absolute" top=(portrait ? 0 : 16) left=(portrait ? 0 : 16) right=(portrait ? 0 : 16) padding=(portrait ? 8 : 0) gap=6 flex-wrap="wrap" align-items="center" justify-content="space-between" background-color=(portrait ? "light-dark(#10243ecc, #15172ee6)" : "transparent")
+              row gap=8 flex-wrap="wrap" min-width=0 align-items="center"
+                text `Score ${hud.score}` aria-live="polite" testId="hud-score" font-variant-numeric="tabular-nums" padding=(portrait ? "8 10" : "10 14") border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)" font-weight=700
+                text `Coins ${hud.coins} · Lives ${hud.lives}` testId="hud-coins" font-variant-numeric="tabular-nums" padding=(portrait ? "8 10" : "10 14") border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)"
+                if hud.boss > 0
+                  text `King Bramble ${hud.boss}` testId="hud-boss" padding=(portrait ? "8 10" : "10 14") border-radius=12 background-color="light-dark(#7c1d3acc, #722844e6)" font-weight=700
+              row gap=8 flex-wrap="wrap" min-width=0
+                text `${hud.time}s` testId="hud-time" font-variant-numeric="tabular-nums" padding=(portrait ? "8 10" : "10 14") border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)"
+                button press=togglePause testId="pause" aria-label=(paused ? "Resume" : "Pause") padding=(portrait ? "8 10" : "10 14") border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)" pointer-events="auto"
+                  text (paused ? "Resume" : "Pause") font-weight=600
+            if hud.message != ""
+              row position="absolute" top=(portrait ? 64 : 72) left=0 right=0 justify-content="center" pointer-events="none"
+                text hud.message testId="hud-message" aria-live="polite" text-align="center" padding="10 16" border-radius=12 background-color="light-dark(#10243ed9, #171a32e6)" font-weight=700
           if touch and not frozen and not hud.dead and not hud.cleared
-            row testId="hud-touch" position="absolute" bottom=16 left=16 right=16 align-items="end" justify-content="space-between" pointer-events="none"
-              row gap=8
-                box display="flex" role="button" aria-label="Move left" testId="left-touch" width="3.625rem" height="3.5rem" align-items="center" justify-content="center" border-radius=18 background-color=(leftHeld ? "light-dark(#234c67, #344e73)" : "light-dark(#10243ecc, #15172ee6)") pointer-events="auto" touch-action="none" pointerdown=beginTouch("left") pointerup=endTouch pointercancel=endTouch
-                  text "◀" pointer-events="none"
-                box display="flex" role="button" aria-label="Move right" testId="right-touch" width="3.625rem" height="3.5rem" align-items="center" justify-content="center" border-radius=18 background-color=(rightHeld ? "light-dark(#234c67, #344e73)" : "light-dark(#10243ecc, #15172ee6)") pointer-events="auto" touch-action="none" pointerdown=beginTouch("right") pointerup=endTouch pointercancel=endTouch
-                  text "▶" pointer-events="none"
-              box display="flex" role="button" aria-label="Jump" testId="jump-touch" width="5.5rem" height="3.5rem" align-items="center" justify-content="center" border-radius=28 background-color=(jumping ? "light-dark(#9f2d25, #90372c)" : "light-dark(#c8391f, #a1332b)") color="light-dark(#ffffff, #fff7e6)" pointer-events="auto" touch-action="none" pointerdown=beginTouch("jump") pointerup=endTouch pointercancel=endTouch
-                text "Jump" font-weight=700 pointer-events="none"
-          if paused
+            row testId="hud-touch" position="absolute" bottom="calc(var(--exact-owner-safe-area-inset-bottom, var(--exact-safe-area-inset-bottom)) + 12px)" left="calc(var(--exact-owner-safe-area-inset-left, var(--exact-safe-area-inset-left)) + 12px)" right="calc(var(--exact-owner-safe-area-inset-right, var(--exact-safe-area-inset-right)) + 12px)" align-items="end" justify-content="space-between" pointer-events="none"
+              box display="flex" role="button" aria-label="Move: press left or right, or slide to steer" testId="stick-touch" width="136px" height="76px" align-items="center" justify-content="space-between" padding="0 12px" box-sizing="border-box" border-radius="38px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(leftHeld or rightHeld ? "light-dark(#234c67b3, #344e73b3)" : "light-dark(#10243e99, #15172eb3)") pointer-events="auto" touch-action="none" pointerdown=beginStick pointermove=moveStick pointerup=endStick pointercancel=endStick
+                text "◀" testId="left-touch" pointer-events="none" font-size="18px"
+                box display="flex" width="56px" height="56px" border-radius="28px" align-items="center" justify-content="center" translate=`${stickDx}px 0px` background-color=(leftHeld or rightHeld ? "light-dark(#2f6d8f, #3d6390)" : "light-dark(#1d3c58, #2b3d5f)") pointer-events="none"
+                  text "●" pointer-events="none" font-size="20px" color="light-dark(#ffffff, #fff7e6)"
+                text "▶" testId="right-touch" pointer-events="none" font-size="18px"
+              row gap="10px" align-items="end"
+                box display="flex" role="button" aria-label="Run" testId="run-touch" width="64px" height="64px" align-items="center" justify-content="center" border-radius="32px" border="2px solid light-dark(#ffffff59, #ffffff40)" background-color=(sprinting ? "light-dark(#234c67, #344e73)" : "light-dark(#10243eb3, #15172eb3)") pointer-events="auto" touch-action="none" pointerdown=beginTouch("run") pointerup=endTouch pointercancel=endTouch
+                  text "Run" font-weight=700 pointer-events="none"
+                box display="flex" role="button" aria-label="Jump" testId="jump-touch" width="76px" height="76px" align-items="center" justify-content="center" border-radius="38px" background-color=(jumping ? "light-dark(#9f2d25, #90372c)" : "light-dark(#c8391f, #a1332b)") color="light-dark(#ffffff, #fff7e6)" pointer-events="auto" touch-action="none" pointerdown=beginTouch("jump") pointerup=endTouch pointercancel=endTouch
+                  text "Jump" font-weight=700 pointer-events="none"
+          if paused and not sheet
             column testId="pause-menu" position="absolute" inset=0 align-items="center" justify-content="center" gap=14 background-color="light-dark(#0b1c3388, #0a0a2588)"
               column width="100%" max-width="18rem" box-sizing="border-box" align-items="center" gap=12 padding=20 border-radius=16 background-color="light-dark(#10243ef2, #171932f5)"
-                text "Paused" font-size=28 font-weight=800
-                button press=togglePause testId="resume" aria-label="Resume" autofocus width="100%" padding=14 border-radius=12 background-color="light-dark(#e63b2e, #ac372c)" pointer-events="auto"
+                text "Paused" font-size="min(1.75rem, 33px)" font-weight=800
+                button press=togglePause testId="resume" aria-label="Resume" autofocus width="100%" box-sizing="border-box" padding=14 border-radius=12 background-color="light-dark(#bc3326, #ac372c)" pointer-events="auto"
                   text "Resume" font-weight=700 color="light-dark(#ffffff, #fff7e6)"
-                button press=restart testId="restart" aria-label="Restart" width="100%" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                button press=restart testId="restart" aria-label="Restart" width="100%" box-sizing="border-box" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
                   text "Restart" font-weight=600
-                button press=toggleSheet testId="pause-settings" aria-label="Settings" width="100%" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                button press=toggleSheet testId="pause-settings" aria-label="Settings" width="100%" box-sizing="border-box" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
                   text "Settings" font-weight=600
-                button press=menu testId="menu" aria-label="Title screen" width="100%" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                button press=menu testId="menu" aria-label="Title screen" width="100%" box-sizing="border-box" padding=14 border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
                   text "Title screen" font-weight=600
           if hud.cleared
             column testId="victory" position="absolute" inset=0 align-items="center" justify-content="center" gap=16 background-color="light-dark(#0b1c3373, #0a0a2573)"
               column align-items="center" gap=14 padding=28 border-radius=20 background-color="light-dark(#10243ef2, #171932f5)"
-                text "Level clear!" font-size=36 font-weight=800
+                text "Level clear!" font-size="min(2.25rem, 41px)" font-weight=800
                 text `Score ${hud.score} · Coins ${hud.coins}` testId="victory-score" font-variant-numeric="tabular-nums"
-                button press=restart testId="again" aria-label="Play again" autofocus padding="14 28" border-radius=12 background-color="light-dark(#e63b2e, #ac372c)" pointer-events="auto"
-                  text "Play again" font-size=18 font-weight=700 color="light-dark(#ffffff, #fff7e6)"
+                button press=restart testId="again" aria-label="Play again" autofocus padding="14 28" border-radius=12 background-color="light-dark(#bc3326, #ac372c)" pointer-events="auto"
+                  text "Play again" font-size="min(1.125rem, 23px)" font-weight=700 color="light-dark(#ffffff, #fff7e6)"
           if hud.dead
             column testId="gameover" position="absolute" inset=0 align-items="center" justify-content="center" gap=16 background-color="light-dark(#0b1c3373, #0a0a2573)"
               column align-items="center" gap=14 padding=28 border-radius=20 background-color="light-dark(#10243ef2, #171932f5)"
-                text "Out of lives" font-size=32 font-weight=800
+                text "Out of lives" font-size="min(2rem, 37px)" font-weight=800
                 text `Score ${hud.score} · Coins ${hud.coins}` testId="gameover-score" font-variant-numeric="tabular-nums"
-                button press=restart testId="retry" aria-label="Try again" autofocus padding="14 28" border-radius=12 background-color="light-dark(#e63b2e, #ac372c)" pointer-events="auto"
-                  text "Try again" font-size=18 font-weight=700 color="light-dark(#ffffff, #fff7e6)"
-        else
-          column testId="title" position="absolute" inset=0 align-items="center" justify-content="center" gap=18 background-color="light-dark(#0b1c3359, #0a0a2559)" padding=24 box-sizing="border-box"
+                button press=restart testId="retry" aria-label="Try again" autofocus padding="14 28" border-radius=12 background-color="light-dark(#bc3326, #ac372c)" pointer-events="auto"
+                  text "Try again" font-size="min(1.125rem, 23px)" font-weight=700 color="light-dark(#ffffff, #fff7e6)"
+        else if not sheet
+          column testId="title" position="absolute" inset=0 align-items="center" justify-content="center" gap=18 background-color="light-dark(#08162c99, #0a0a2566)" padding=24 box-sizing="border-box"
             row position="absolute" top=16 right=16 gap=8
               button press=toggleSheet testId="settings" aria-label="Settings" padding="10 14" border-radius=12 background-color="light-dark(#10243ecc, #15172ee6)" pointer-events="auto"
                 text "Settings" font-weight=600
-            text "Super Milo World" testId="title-text" font-size=(portrait ? 38 : 52) font-weight=800 color="light-dark(#ffffff, #fff7e6)" text-align="center"
-            text "Run, stomp, and ring the flag." width="100%" max-width="26rem" text-align="center" font-size=17 color="light-dark(#eaf4ff, #f3e7dd)"
-            text (touch ? "Left thumb moves · right thumb jumps" : "Arrows or WASD move · Space jumps · Shift runs") width="100%" max-width="26rem" text-align="center" color="light-dark(#cfe4ff, #dfd4e5)"
+            text "Super Milo World" testId="title-text" font-size=(portrait ? "min(2.375rem, 43px)" : "min(3.25rem, 58px)") font-weight=800 color="light-dark(#ffffff, #fff7e6)" text-align="center"
+            text "Run, stomp, and ring the flag." width="100%" max-width="26rem" text-align="center" font-size="min(1.0625rem, 22px)" color="light-dark(#eaf4ff, #f3e7dd)"
+            text (touch ? "Slide left thumb to move · right thumb jumps" : "← → or A/D move · Space jumps · Shift runs") width="100%" max-width="26rem" text-align="center" color="light-dark(#cfe4ff, #dfd4e5)"
             text "Bump a ? block. Big Milo breaks bricks." width="100%" max-width="26rem" text-align="center" color="light-dark(#cfe4ff, #dfd4e5)"
             if reachedCheckpoint
               button press=continueRun testId="continue" aria-label="Continue from checkpoint" padding="14 30" border-radius=12 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
-                text "Continue" font-size=18 font-weight=600
-            button press=play testId="play" aria-label="Play" autofocus padding="16 36" border-radius=12 background-color="light-dark(#e63b2e, #ac372c)" pointer-events="auto"
-              text "Play" font-size=20 font-weight=800 color="light-dark(#ffffff, #fff7e6)"
+                text "Continue" font-size="min(1.125rem, 23px)" font-weight=600
+            button press=play testId="play" aria-label="Play" autofocus padding="16 36" border-radius=12 background-color="light-dark(#bc3326, #ac372c)" pointer-events="auto"
+              text "Play" font-size="min(1.25rem, 25px)" font-weight=800 color="light-dark(#ffffff, #fff7e6)"
         if sheet
-          column testId="settings-panel" position="absolute" top=64 right=16 width="100%" max-width="19rem" box-sizing="border-box" gap=12 padding=18 border-radius=16 background-color="light-dark(#10243ef2, #171932f5)" pointer-events="auto"
-            text "Settings" font-size=20 font-weight=800
-            button press=toggleNight testId="night-toggle" aria-label="Toggle night sky" width="100%" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
-              text (night ? "Day sky" : "Night sky")
-            button press=cycleTouch testId="touch-controls" aria-label="Touch controls" width="100%" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
-              text `Touch controls: ${touchControls == "auto" ? "Auto" : (touchControls == "always" ? "On" : "Off")}`
-            button press=toggleSheet testId="settings-close" aria-label="Close settings" width="100%" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
-              text "Close"
+          row position="absolute" top=64 left=0 right=0 justify-content="center" pointer-events="none"
+            column testId="settings-panel" width="calc(100% - 32px)" max-width="19rem" box-sizing="border-box" gap=12 padding=18 border-radius=16 background-color="light-dark(#10243ef2, #171932f5)" pointer-events="auto"
+              text "Settings" font-size="min(1.25rem, 25px)" font-weight=800
+              button press=toggleNight testId="night-toggle" aria-label="Toggle night sky" width="100%" box-sizing="border-box" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                text (night ? "Day sky" : "Night sky")
+              button press=cycleTouch testId="touch-controls" aria-label="Touch controls" width="100%" box-sizing="border-box" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                text `Touch controls: ${touchControls == "auto" ? "Auto" : (touchControls == "always" ? "On" : "Off")}`
+              button press=toggleSheet testId="settings-close" aria-label="Close settings" width="100%" box-sizing="border-box" padding=12 border-radius=10 background-color="light-dark(#2b4a73, #333657)" pointer-events="auto"
+                text "Close"
